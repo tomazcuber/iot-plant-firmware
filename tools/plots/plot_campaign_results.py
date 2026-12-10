@@ -480,6 +480,8 @@ def rssi(m: MainStats, base_runs: list[dict], status: list[StatusRow]) -> dict:
 # ---------------------------------------------------------------- figures
 
 FIG_W_IN = 16 / 2.54
+FS = 11          # axis labels and main annotations (thesis body text is 12 pt)
+FS_SMALL = 10.5  # tick labels, legends, value labels and phase names
 C_PROP = "#1b64be"       # Proposto: dark blue (luminance 0.13)
 C_BASE = "#f4a06a"       # Sempre conectado: light orange fill (luminance 0.45) + hatch
 C_BASE_LINE = "#b8520f"  # its line and marker edges, dark enough to read on white
@@ -499,8 +501,9 @@ def _setup_matplotlib():
     import matplotlib.pyplot as plt
     plt.rcParams.update({
         "font.family": "serif", "font.serif": ["Times New Roman", "Times", "DejaVu Serif"],
-        "font.size": 9, "axes.titlesize": 9, "axes.labelsize": 9, "legend.fontsize": 8.5,
-        "xtick.labelsize": 8.5, "ytick.labelsize": 8.5,
+        "font.size": FS, "axes.titlesize": FS, "axes.labelsize": FS,
+        "legend.fontsize": FS_SMALL, "legend.title_fontsize": FS_SMALL,
+        "xtick.labelsize": FS_SMALL, "ytick.labelsize": FS_SMALL,
         "pdf.fonttype": 42, "axes.unicode_minus": True, "hatch.linewidth": 0.6,
         "axes.linewidth": 0.6, "xtick.major.width": 0.6, "ytick.major.width": 0.6,
     })
@@ -563,7 +566,7 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
         print(f"  {PHASE_PT[p]:14s} {comma(a, 4)} -> {comma(b, 4)} s  "
               f"({comma((b - a) * 1000, 1)} ms, {comma(cycle.i[p], 2)} mA)")
 
-    fig, (ax_a, ax_b) = plt.subplots(2, 1, figsize=(FIG_W_IN, 11 / 2.54), layout="constrained",
+    fig, (ax_a, ax_b) = plt.subplots(2, 1, figsize=(FIG_W_IN, 13 / 2.54), layout="constrained",
                                      gridspec_kw={"height_ratios": [1, 1.45]})
     fig.get_layout_engine().set(h_pad=0.08)
 
@@ -579,11 +582,11 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
     top_a = 150
     ax_a.set_ylim(0, top_a)
     mode = ax_a.text((sleep_a + sleep_b) / 2, top_a * 0.55, PHASE_PT["sleep"], ha="right",
-                     va="baseline", fontsize=9, fontstyle="italic")
+                     va="baseline", fontsize=FS, fontstyle="italic")
     ax_a.annotate(f" ({comma(sleep_b - sleep_a, 1)} s)", xy=(1, 0), xycoords=mode,
-                  ha="left", va="bottom", fontsize=9)
+                  ha="left", va="bottom", fontsize=FS)
     ax_a.annotate("Parte ativa,\nampliada em (b)", xy=(sleep_a, top_a * 0.75),
-                  xytext=(sleep_a + 4, top_a * 0.8), fontsize=8.5, va="center",
+                  xytext=(sleep_a + 4, top_a * 0.8), fontsize=FS_SMALL, va="center",
                   arrowprops={"arrowstyle": "-", "lw": 0.6, "color": "0.3"})
     ax_a.xaxis.set_major_locator(MultipleLocator(10))
     ax_a.xaxis.set_major_formatter(_fmt(0))
@@ -607,18 +610,18 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
     ax_b.set_ylim(0, cap)
     # Labels above the axes in two rows; the narrow stretches get a leader to their middle.
     # (text x in data units, row 0 low / 1 high, leader?) - Deep-sleep sits inside the plot.
-    place = {"boot": (0.25, 1, True), "sensor": (0.85, 0, True), "wifi": (None, 0, False),
-             "teardown": (5.05, 0, False), "residual": (5.45, 1, True)}
+    place = {"boot": (0.33, 1, True), "sensor": (0.95, 0, True), "wifi": (None, 0, False),
+             "teardown": (4.95, 0, False), "residual": (5.42, 1, True)}
     for p, a, b in zip(PHASES, edges, edges[1:]):
         mid = (a + b) / 2
         if p == "sleep":
-            ax_b.text((a + x1) / 2, cap * 0.6, PHASE_PT[p].replace("-", "-\n"), ha="center",
-                      va="center", fontsize=8.5, fontstyle="italic")
+            ax_b.text((a + x1) / 2, cap * 0.55, PHASE_PT[p], ha="center", va="center",
+                      rotation=90, fontsize=FS_SMALL, fontstyle="italic")
             continue
         lx, row, leader = place[p]
-        y_text = cap * (1.03 + 0.11 * row)
+        y_text = cap * (1.03 + 0.13 * row)
         ax_b.annotate(PHASE_PT[p], xy=(mid, cap), xytext=(lx if lx is not None else mid, y_text),
-                      ha="center", va="bottom", fontsize=8.5, annotation_clip=False,
+                      ha="center", va="bottom", fontsize=FS_SMALL, annotation_clip=False,
                       arrowprops={"arrowstyle": "-", "lw": 0.5, "color": "0.3", "shrinkA": 0,
                                   "shrinkB": 0} if leader else None)
     ax_b.xaxis.set_major_locator(MultipleLocator(0.5))
@@ -629,7 +632,9 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
     ax_b.set_ylabel("Corrente (mA)")
     _style(ax_b, grid_axis=None)
     for ax, letter in ((ax_a, "(a)"), (ax_b, "(b)")):
-        ax.text(-0.075, 1.0, letter, transform=ax.transAxes, fontsize=9, va="bottom")
+        # Above the axes' top-left corner, clear of the top y tick label.
+        ax.annotate(letter, xy=(0, 1), xycoords="axes fraction", xytext=(-40, 8),
+                    textcoords="offset points", fontsize=FS, ha="left", va="bottom")
 
     active = (t >= 0) & (t < sleep_a)
     j = int(np.argmax(np.where(active, ma, -np.inf)))
@@ -647,7 +652,7 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
 
 def fig_energy(plt, main, base, out: Path) -> list[Path]:
     import numpy as np
-    fig, ax = plt.subplots(figsize=(FIG_W_IN, 7.5 / 2.54), layout="constrained")
+    fig, ax = plt.subplots(figsize=(FIG_W_IN, 9 / 2.54), layout="constrained")
     x = np.arange(len(INTERVALS))
     w = 0.34
     e_p = [main[T].e_mean / 1000 for T in INTERVALS]
@@ -662,11 +667,12 @@ def fig_energy(plt, main, base, out: Path) -> list[Path]:
     top = 70
     for k, T in enumerate(INTERVALS):
         for dx, e, s in ((-w / 2 - 0.01, e_p[k], s_p[k]), (w / 2 + 0.01, e_b[k], s_b[k])):
-            ax.text(x[k] + dx, e + s + top * 0.015, f"{comma(e, 2)} J", ha="center",
-                    va="bottom", fontsize=8.5)
+            ax.annotate(f"{comma(e, 2)} J", xy=(x[k] + dx, e + s), xytext=(0, 3),
+                        textcoords="offset points", ha="center", va="bottom", fontsize=FS_SMALL)
         r = (1 - main[T].e_mean / base[T].e_mean) * 100
-        ax.text(x[k], max(e_b[k] + s_b[k], e_p[k]) + top * 0.10, f"R = {comma(r, 1)} %",
-                ha="center", va="bottom", fontsize=9)
+        ax.annotate(f"R = {comma(r, 1)} %", xy=(x[k], max(e_b[k] + s_b[k], e_p[k] + s_p[k])),
+                    xytext=(0, 20), textcoords="offset points", ha="center", va="bottom",
+                    fontsize=FS)
     ax.set_xticks(x, [f"{T} s" for T in INTERVALS])
     ax.set_xlabel("Intervalo de publicação")
     ax.set_ylabel("Energia por publicação (J)")
@@ -688,7 +694,7 @@ def fig_energy(plt, main, base, out: Path) -> list[Path]:
 
 def fig_breakdown(plt, main, out: Path) -> list[Path]:
     from matplotlib.patches import Patch
-    fig, ax = plt.subplots(figsize=(FIG_W_IN, 6 / 2.54), layout="constrained")
+    fig, ax = plt.subplots(figsize=(FIG_W_IN, 8.5 / 2.54), layout="constrained")
     rows = list(reversed(INTERVALS))  # 60 s on top
     small = {}
     print("\nFigura decomposicao-ciclo: energy per phase, proposed firmware (mean charge x V)")
@@ -707,10 +713,10 @@ def fig_breakdown(plt, main, out: Path) -> list[Path]:
                 dark = p in ("boot", "sensor", "wifi")
                 if share >= 6:
                     ax.text(mid, y, f"{comma(share, 1)} %", ha="center", va="center",
-                            fontsize=8.5, color="white" if dark else "black")
+                            fontsize=FS_SMALL, color="white" if dark else "black")
                 else:  # too narrow for the text: label it just above the bar
                     ax.annotate(f"{comma(share, 1)} %", xy=(mid, y + 0.28),
-                                xytext=(mid, y + 0.42), ha="center", va="bottom", fontsize=8.5,
+                                xytext=(mid, y + 0.42), ha="center", va="bottom", fontsize=FS_SMALL,
                                 arrowprops={"arrowstyle": "-", "lw": 0.5, "color": "0.3",
                                             "shrinkA": 0, "shrinkB": 0})
             else:
@@ -730,9 +736,9 @@ def fig_breakdown(plt, main, out: Path) -> list[Path]:
         else:
             labels.append(PHASE_PT[p])
     handles = [Patch(facecolor=PHASE_COLOURS[p], edgecolor="0.5", lw=0.4) for p in PHASES]
-    legend = ax.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.38),
-                       ncol=3, frameon=False, handlelength=1.4, columnspacing=1.2,
-                       title="Entre parênteses: parcela em 60 s / 300 s", title_fontsize=8.5)
+    legend = fig.legend(handles, labels, loc="outside lower center", ncol=3, frameon=False,
+                        handlelength=1.4, columnspacing=1.2,
+                        title="Entre parênteses: parcela em 60 s / 300 s")
     for phase, text in zip(PHASES, legend.get_texts()):
         if phase in ITALIC_PHASES:
             text.set_fontstyle("italic")
@@ -754,7 +760,7 @@ def fig_interval(plt, main, base, numbers, out: Path) -> list[Path]:
     e60 = np.array([main[60].model_mj(x) for x in T])
     e300 = np.array([main[300].model_mj(x) for x in T])
     rel = np.max(np.abs(e300 - e60) / e60) * 100
-    fig, ax = plt.subplots(figsize=(FIG_W_IN, 8 / 2.54), layout="constrained")
+    fig, ax = plt.subplots(figsize=(FIG_W_IN, 9 / 2.54), layout="constrained")
     ax.plot(T, e60 / 1000, color=C_PROP, lw=1.4, label=f"{LABEL_PROP} (modelo)")
     draw_300 = rel > 3
     if draw_300:
@@ -773,7 +779,7 @@ def fig_interval(plt, main, base, numbers, out: Path) -> list[Path]:
                     label=f"{LABEL_BASE} (medido)" if Tm == 60 else None)
     t_star = numbers["break_even_s"]["fit_60s"]
     ax.axvline(t_star, color="0.25", lw=0.8, ls=(0, (4, 3)))
-    ax.text(t_star * 1.08, 0.13, f"T* ≈ {comma(t_star, 1)} s", fontsize=9, va="bottom")
+    ax.text(t_star * 1.08, 0.13, f"T* ≈ {comma(t_star, 1)} s", fontsize=FS, va="bottom")
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlim(1, 1000)
@@ -787,7 +793,7 @@ def fig_interval(plt, main, base, numbers, out: Path) -> list[Path]:
     ax.set_xlabel("Intervalo de publicação configurado, T (s)")
     ax.set_ylabel("Energia por publicação (J)")
     ax.grid(which="major", color="0.88", lw=0.5)
-    ax.legend(loc="upper left", frameon=False)
+    ax.legend(loc="lower right", frameon=False)  # clear of the T* line and every point
     _style(ax, grid_axis=None)
     m60 = main[60]
     print("\nFigura energia-intervalo:")
@@ -810,7 +816,7 @@ def fig_interval(plt, main, base, numbers, out: Path) -> list[Path]:
 
 
 def fig_rssi(plt, main, out: Path) -> list[Path]:
-    fig, ax = plt.subplots(figsize=(FIG_W_IN, 7.5 / 2.54), layout="constrained")
+    fig, ax = plt.subplots(figsize=(FIG_W_IN, 8.5 / 2.54), layout="constrained")
     styles = {60: {"marker": "o", "mfc": C_PROP, "mec": "white", "mew": 0.5, "ms": 5},
               300: {"marker": "s", "mfc": "none", "mec": "black", "mew": 0.8, "ms": 5}}
     print("\nFigura rede-rssi: t_wifi vs RSSI, kept Cycles of the proposed firmware")
