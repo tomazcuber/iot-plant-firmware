@@ -66,7 +66,13 @@ BASE_RUNS = {
           "20261209-013518_active-wifi_campaign-300_r3"],
 }
 PHASE_PT = {"boot": "Inicialização", "sensor": "Sensores", "wifi": "Rede",
-            "teardown": "Encerramento", "residual": "Residual", "sleep": "Sono"}
+            "teardown": "Encerramento", "residual": "Residual", "sleep": "Deep-sleep"}
+ITALIC_PHASES = {"sleep"}  # the thesis sets the mode name, Deep-sleep, in italics
+
+
+def md_phase(phase: str) -> str:
+    """The Portuguese phase name for the numbers file, italic where the thesis has it so."""
+    return f"*{PHASE_PT[phase]}*" if phase in ITALIC_PHASES else PHASE_PT[phase]
 
 # Handoff reference table: (value, tolerance = half the last printed digit).
 REFERENCE = {
@@ -481,7 +487,7 @@ HATCH_BASE = "////"
 # Phases in cycle order, one blue ramp from dark to light (the proposed firmware's hue).
 PHASE_COLOURS = {"boot": "#0e3d7e", "sensor": "#1757ac", "wifi": "#2370cd",
                  "teardown": "#6aabf1", "residual": "#9dc8f7", "sleep": "#d6e8fc"}
-# Figure 1(b): alternating light greys under the blue trace, Sono as in panel (a).
+# Figure 1(b): alternating light greys under the blue trace, Deep-sleep as in panel (a).
 ZOOM_SHADES = {"boot": "0.84", "sensor": "0.93", "wifi": "white", "teardown": "0.90",
                "residual": "0.70", "sleep": PHASE_COLOURS["sleep"]}
 LABEL_PROP, LABEL_BASE = "Proposto", "Sempre conectado"
@@ -572,8 +578,10 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
     ax_a.set_xlim(0, edges[-1])
     top_a = 150
     ax_a.set_ylim(0, top_a)
-    ax_a.text((sleep_a + sleep_b) / 2, top_a * 0.55, f"Sono ({comma(sleep_b - sleep_a, 1)} s)",
-              ha="center", va="center", fontsize=9)
+    mode = ax_a.text((sleep_a + sleep_b) / 2, top_a * 0.55, PHASE_PT["sleep"], ha="right",
+                     va="baseline", fontsize=9, fontstyle="italic")
+    ax_a.annotate(f" ({comma(sleep_b - sleep_a, 1)} s)", xy=(1, 0), xycoords=mode,
+                  ha="left", va="bottom", fontsize=9)
     ax_a.annotate("Parte ativa,\nampliada em (b)", xy=(sleep_a, top_a * 0.75),
                   xytext=(sleep_a + 4, top_a * 0.8), fontsize=8.5, va="center",
                   arrowprops={"arrowstyle": "-", "lw": 0.6, "color": "0.3"})
@@ -581,7 +589,7 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
     ax_a.xaxis.set_major_formatter(_fmt(0))
     ax_a.yaxis.set_major_locator(MultipleLocator(50))
     ax_a.yaxis.set_major_formatter(_fmt(0))
-    ax_a.set_xlabel("Tempo desde o despertar (s), médias de 100 ms")
+    ax_a.set_xlabel("Tempo desde o início do ciclo (s), médias de 100 ms")
     ax_a.set_ylabel("Corrente (mA)")
     _style(ax_a)
     print(f"  (a) largest 100 ms mean {comma(means.max(), 1)} mA (y axis to {top_a} mA)")
@@ -598,14 +606,14 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
     ax_b.set_xlim(x0, x1)
     ax_b.set_ylim(0, cap)
     # Labels above the axes in two rows; the narrow stretches get a leader to their middle.
-    # (text x in data units, row 0 low / 1 high, leader?) - Sono sits inside the plot.
+    # (text x in data units, row 0 low / 1 high, leader?) - Deep-sleep sits inside the plot.
     place = {"boot": (0.25, 1, True), "sensor": (0.85, 0, True), "wifi": (None, 0, False),
              "teardown": (5.05, 0, False), "residual": (5.45, 1, True)}
     for p, a, b in zip(PHASES, edges, edges[1:]):
         mid = (a + b) / 2
         if p == "sleep":
-            ax_b.text((a + x1) / 2, cap * 0.6, PHASE_PT[p], ha="center", va="center",
-                      fontsize=8.5)
+            ax_b.text((a + x1) / 2, cap * 0.6, PHASE_PT[p].replace("-", "-\n"), ha="center",
+                      va="center", fontsize=8.5, fontstyle="italic")
             continue
         lx, row, leader = place[p]
         y_text = cap * (1.03 + 0.11 * row)
@@ -617,7 +625,7 @@ def fig_cycle(plt, m: MainStats, data: Path, out: Path) -> list[Path]:
     ax_b.xaxis.set_major_formatter(_fmt(1))
     ax_b.yaxis.set_major_locator(MultipleLocator(50))
     ax_b.yaxis.set_major_formatter(_fmt(0))
-    ax_b.set_xlabel("Tempo desde o despertar (s), amostras de 0,5 ms")
+    ax_b.set_xlabel("Tempo desde o início do ciclo (s), amostras de 0,5 ms")
     ax_b.set_ylabel("Corrente (mA)")
     _style(ax_b, grid_axis=None)
     for ax, letter in ((ax_a, "(a)"), (ax_b, "(b)")):
@@ -722,9 +730,12 @@ def fig_breakdown(plt, main, out: Path) -> list[Path]:
         else:
             labels.append(PHASE_PT[p])
     handles = [Patch(facecolor=PHASE_COLOURS[p], edgecolor="0.5", lw=0.4) for p in PHASES]
-    ax.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.38), ncol=3,
-              frameon=False, handlelength=1.4, columnspacing=1.2,
-              title="Entre parênteses: parcela em 60 s / 300 s", title_fontsize=8.5)
+    legend = ax.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.38),
+                       ncol=3, frameon=False, handlelength=1.4, columnspacing=1.2,
+                       title="Entre parênteses: parcela em 60 s / 300 s", title_fontsize=8.5)
+    for phase, text in zip(PHASES, legend.get_texts()):
+        if phase in ITALIC_PHASES:
+            text.set_fontstyle("italic")
     _style(ax, grid_axis=None)
     ax.spines["left"].set_visible(False)
     ax.tick_params(axis="y", length=0)
@@ -842,7 +853,7 @@ def write_markdown(numbers: dict, path: Path) -> None:
     L = ["# Capítulo 6: números da campanha", "",
          "Gerado por `tools/plots/plot_campaign_results.py` a partir de "
          "`C:\\zw\\thesis-results\\final` (análise final, PR #35). V = 5 V; "
-         f"I_sono (static-sleep, 07/12) = {c(I_SLEEP_MA, 3)} mA. "
+         f"I_DS (static-sleep, 07/12) = {c(I_SLEEP_MA, 3)} mA. "
          "DP = desvio-padrão; \"entre ciclos\" é sobre os Ciclos (ou intervalos) mantidos, "
          "\"entre corridas\" é sobre as médias das três Corridas.", ""]
     line = numbers["baseline_line"]
@@ -866,17 +877,17 @@ def write_markdown(numbers: dict, path: Path) -> None:
         p = cond["proposto"]
         L += [f"### T = {key[:-1]} s", "",
               "| Fase | t médio (s) | I (mA) | E (mJ) | Parcela |", "|---|---|---|---|---|"]
-        for ph in p["phases"].values():
-            L.append(f"| {ph['name']} | {c(ph['t_s'], 4)} | {c(ph['I_mA'], 2)} | "
+        for name, ph in p["phases"].items():
+            L.append(f"| {md_phase(name)} | {c(ph['t_s'], 4)} | {c(ph['I_mA'], 2)} | "
                      f"{c(ph['E_mJ'], 1, True)} | {c(ph['share_pct'], 2)} % |")
         L += ["", f"- Q_ativo (Inicialização a Residual): {c(p['Q_active_mAs'], 2)} mA·s "
                   f"({c(p['Q_active_mAs'] * V, 1, True)} mJ)",
               f"- Duração média do ciclo completo: {c(p['full_cycle_s'], 3)} s",
-              f"- Sono medido: {c(p['sleep_s'], 3)} s contra {key[:-1]} s nominais "
+              f"- Período em modo *Deep-sleep* medido: {c(p['sleep_s'], 3)} s contra {key[:-1]} s nominais "
               f"({c(p['sleep_minus_nominal_s'], 3)} s; {c(p['sleep_minus_nominal_pct'], 2)} %)",
               "- I é carga sobre tempo em todos os Ciclos mantidos; E = carga média × V, "
               "de modo que as seis energias somam E_ciclo. Parcelas por V · Ī · t̄ do resumo: "
-              + ", ".join(f"{PHASE_PT[k]} {c(v, 1)} %"
+              + ", ".join(f"{md_phase(k)} {c(v, 1)} %"
                           for k, v in p["summary_product_shares_pct"].items()), ""]
 
     L += ["## Reta do sempre conectado e ponto de equilíbrio", "",
@@ -938,9 +949,9 @@ def write_markdown(numbers: dict, path: Path) -> None:
                          f"{c(r['sd'], 1)} | {c(r['min'], 0)} | {c(r['max'], 0)} | {r['n']} |")
     L += [""]
 
-    L += ["## Piso de sono do proposto", "",
-          f"Corrente média do Sono nos Ciclos mantidos de cada Corrida, contra I_sono = "
-          f"{c(I_SLEEP_MA, 3)} mA.", "", "| Intervalo | Corrida | Piso (mA) | Diferença (mA) |",
+    L += ["## Patamar do modo *Deep-sleep* no firmware proposto", "",
+          f"Corrente média no modo *Deep-sleep* nos Ciclos mantidos de cada Corrida, contra I_DS = "
+          f"{c(I_SLEEP_MA, 3)} mA.", "", "| Intervalo | Corrida | Patamar (mA) | Diferença (mA) |",
           "|---|---|---|---|"]
     for key, cond in numbers["conditions"].items():
         for r in cond["sleep_floor"]:
