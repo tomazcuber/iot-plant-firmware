@@ -192,6 +192,37 @@ class LoadRun(RunBuilder):
         self.assertEqual(len(list(reader)), 21)
         self.assertEqual(reader.malformed, 1)
 
+    def test_drops_a_line_run_together_with_the_next_one(self):
+        # As in 20261209-000445_active-wifi_campaign-300_r2: seq 9's line swallowed the
+        # start of seq 12's, so its t_us is far ahead and seq 10 and 11 are gone.
+        path = self.write(synth.sidecar(60))
+        lines = path.read_text().splitlines()
+        seq, t_us, raw, code = lines[10].split(",")
+        lines[10] = f"{seq},{t_us}{lines[13].split(',')[1]},{raw},{code}"
+        del lines[11:13]
+        path.write_text("\n".join(lines) + "\n", newline="\n")
+        reader = runs.SampleReader(runs.load_run(path))
+        samples = list(reader)
+        self.assertEqual(len(samples), 21 - 3)
+        self.assertEqual((reader.garbled, reader.malformed, reader.seq_missing), (1, 0, 3))
+        self.assertEqual([t for t, _, _, _ in samples],
+                         [t * synth.SAMPLE_US for t in range(21) if t not in (9, 10, 11)])
+
+    def test_drops_a_line_behind_the_one_before_it(self):
+        path = self.write(synth.sidecar(60))
+        lines = path.read_text().splitlines()
+        lines[10] = lines[10].replace(lines[10].split(",")[1], "7", 1)
+        path.write_text("\n".join(lines) + "\n", newline="\n")
+        reader = runs.SampleReader(runs.load_run(path))
+        self.assertEqual(len(list(reader)), 20)
+        self.assertEqual((reader.garbled, reader.seq_missing), (1, 1))
+
+    def test_reads_the_recorders_own_loss_counts(self):
+        path = self.write(synth.sidecar(60, malformed_lines=3, overflows=26132, i2c_errors=1))
+        run = runs.load_run(path)
+        self.assertEqual((run.recorder_malformed, run.recorder_overflows,
+                          run.recorder_i2c_errors), (3, 26132, 1))
+
     def test_warns_when_the_session_had_no_zero_run(self):
         path = self.write(synth.sidecar(60, offset_source="calibration.json"))
         self.assertTrue(any("zero run" in w for w in runs.load_run(path).warnings))

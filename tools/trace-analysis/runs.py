@@ -6,7 +6,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -36,6 +36,15 @@ class Run:
     r_eff_calibrated: bool
     synthetic: bool = False
     start_time: Optional[datetime] = None  # host clock, whole seconds
+    # The recorder's own counts, from the sidecar: lines it could not parse are not in the CSV.
+    recorder_malformed: int = 0
+    recorder_overflows: int = 0
+    recorder_i2c_errors: int = 0
+
+    @property
+    def start_utc(self) -> Optional[datetime]:
+        """The sidecar's naive start time is the recording PC's local time."""
+        return None if self.start_time is None else self.start_time.astimezone(timezone.utc)
 
     @property
     def lsb_ma(self) -> float:
@@ -80,7 +89,10 @@ def load_run(csv_path: Path) -> Run:
                    offset_source=str(side.get("offset_source", "")),
                    r_eff_calibrated=bool(side.get("r_eff_calibrated", False)),
                    synthetic=side.get("synthetic") is True,
-                   start_time=_parse_time(side.get("start_time")))
+                   start_time=_parse_time(side.get("start_time")),
+                   recorder_malformed=int(side.get("malformed_lines") or 0),
+                   recorder_overflows=int(side.get("overflows") or 0),
+                   recorder_i2c_errors=int(side.get("i2c_errors") or 0))
     except (KeyError, TypeError, ValueError) as exc:
         raise RunSkipped(f"incomplete sidecar: {exc}") from None
 
@@ -93,16 +105,25 @@ def _parse_time(value: object) -> Optional[datetime]:
 
 
 class SampleReader:
-    """Streams a Run's samples; a long Run is millions of lines."""
+    """Streams a Run's samples; a long Run is millions of lines.
+
+    A line the Reader's USB link ran together with the next one can still parse, with a
+    t_us (or seq) far ahead of the line after it. Each line is held until the next one
+    shows it is in order; one that is not is dropped and counted in `garbled`. Its
+    sample then counts as missing, and the next sample covers its time (ADR-0007).
+    """
 
     def __init__(self, run: Run) -> None:
         self.run = run
         self.malformed = 0
+        self.garbled = 0
         self.seq_missing = 0
 
     def __iter__(self) -> Iterator[Sample]:
         r_eff, offset = self.run.r_eff_ohm, self.run.offset_lsb
-        last_seq, last_t = None, None
+        last_seq: Optional[int] = None
+        last_t: Optional[int] = None
+        pending: Optional[tuple[int, int, int, str]] = None
         with open(self.run.csv_path, encoding="ascii", errors="replace") as f:
             if f.readline().strip() != record.CSV_HEADER:
                 raise RunSkipped("CSV header is not the recorder's")
@@ -111,10 +132,24 @@ class SampleReader:
                 if data is None:
                     self.malformed += 1
                     continue
-                seq, t_us, raw, code = data
-                if last_t is not None and t_us <= last_t:
-                    raise RunSkipped(f"t_us does not increase at seq {seq}")
-                missing = max(seq - last_seq - 1, 0) if last_seq is not None else 0
-                self.seq_missing += missing
-                last_seq, last_t = seq, t_us
-                yield t_us, record.shunt_raw_to_ma(raw, r_eff, offset), code, missing
+                if last_t is not None and last_seq is not None and (
+                        data[1] <= last_t or data[0] <= last_seq):
+                    self.garbled += 1  # behind a sample already accepted
+                    continue
+                if pending is not None and (data[1] <= pending[1] or data[0] <= pending[0]):
+                    self.garbled += 1  # pending is ahead of its successor
+                    pending = data
+                    continue
+                if pending is not None:
+                    yield self._accept(pending, last_seq, r_eff, offset)
+                    last_seq, last_t = pending[0], pending[1]
+                pending = data
+            if pending is not None:
+                yield self._accept(pending, last_seq, r_eff, offset)
+
+    def _accept(self, data: tuple[int, int, int, str], last_seq: Optional[int],
+                r_eff: float, offset: float) -> Sample:
+        seq, t_us, raw, code = data
+        missing = seq - last_seq - 1 if last_seq is not None else 0
+        self.seq_missing += missing
+        return t_us, record.shunt_raw_to_ma(raw, r_eff, offset), code, missing

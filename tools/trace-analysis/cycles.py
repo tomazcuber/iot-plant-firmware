@@ -4,10 +4,12 @@ A Cycle runs from one rise out of the sleep floor to the next. Each sample descr
 the time since the previous read (ADR-0007), so the phase energies sum to E_cycle exactly.
 """
 from dataclasses import dataclass, field
+from datetime import timedelta
 from statistics import median
 from typing import Iterable, Optional
 
 from runs import V_SUPPLY, Run, Sample, SampleReader
+from status import CLOCK_SLACK_S, StatusRow, at, cycle_count_gaps, rows_between
 
 PHASES = ("boot", "sensor", "wifi", "teardown", "residual", "sleep")
 ACTIVE_PHASES = PHASES[:-1]
@@ -54,6 +56,11 @@ class Cycle:
     reason: Optional[str] = None
     durations: dict[str, float] = field(default_factory=dict)  # s; empty if sequence is wrong
     charges: dict[str, float] = field(default_factory=dict)    # mA s
+    status: Optional[StatusRow] = None  # the logger's row for this Cycle's publication
+
+    @property
+    def active_end_us(self) -> int:
+        return self.start_us + round(sum(self.durations[p] for p in ACTIVE_PHASES) * 1e6)
 
     def duration_s(self, phase: str) -> float:
         return self.durations[phase]
@@ -74,19 +81,75 @@ class MainRunResult:
     cycles: list[Cycle]
     malformed: int
     seq_missing: int
+    garbled: int = 0
+    status_rows: Optional[list[StatusRow]] = None  # None: lost Cycles were not checked
+    status_note: Optional[str] = None
 
     @property
     def included(self) -> list[Cycle]:
         return [c for c in self.cycles if c.reason is None]
 
+    @property
+    def lost(self) -> list[Cycle]:
+        """Complete Cycles in the right order whose publication never reached the logger."""
+        if self.status_rows is None:
+            return []
+        return [c for c in self.cycles
+                if c.durations and c.reason != "incomplete" and c.status is None]
 
-def analyze_main_run(run: Run, thresholds: AnalysisThresholds = AnalysisThresholds()) -> MainRunResult:
+    @property
+    def cycle_count_gaps(self) -> Optional[int]:
+        return None if self.status_rows is None else cycle_count_gaps(self.status_rows)
+
+
+def analyze_main_run(run: Run, thresholds: AnalysisThresholds = AnalysisThresholds(),
+                     status_rows: Optional[list[StatusRow]] = None) -> MainRunResult:
+    """status_rows: the logger's rows (any device, any time); None skips the lost-Cycle check."""
     reader = SampleReader(run)
     segments = _segments(reader, thresholds.rise_threshold_ma)
     stretches = _awake_stretches(segments, thresholds)
     cycles = _build_cycles(run.stem, segments, stretches)
     _mark_exclusions(cycles, run.interval_s, thresholds)
-    return MainRunResult(run, cycles, reader.malformed, reader.seq_missing)
+    result = MainRunResult(run, cycles, reader.malformed, reader.seq_missing, reader.garbled)
+    if status_rows is not None:
+        _pair_with_status(result, status_rows)
+    return result
+
+
+def _pair_with_status(result: MainRunResult, rows: list[StatusRow]) -> None:
+    """Give each Cycle its logger row; a kept Cycle with none is `lost`.
+
+    The row is looked for from the Cycle's rise to the end of its active part, with
+    CLOCK_SLACK_S either side; among several, the one whose t_wifi_ms is closest wins.
+    """
+    start = result.run.start_utc
+    if start is None:
+        result.status_note = "sidecar has no start_time: lost Cycles not checked"
+        return
+    if not result.cycles:
+        result.status_rows = []
+        return
+    slack = timedelta(seconds=CLOCK_SLACK_S)
+    run_rows = rows_between(rows, result.run.app, at(start, result.cycles[0].start_us) - slack,
+                            at(start, result.cycles[-1].end_us) + slack)
+    if not run_rows:
+        result.status_note = "no status rows in this Run's time: lost Cycles not checked"
+        return
+    result.status_rows = run_rows
+    free = list(run_rows)
+    for cycle in result.cycles:
+        if not cycle.durations:
+            continue
+        lo = at(start, cycle.start_us) - slack
+        hi = at(start, cycle.active_end_us) + slack
+        candidates = [r for r in free if lo <= r.received_at <= hi]
+        if not candidates:
+            if cycle.reason is None:
+                cycle.reason = "lost"
+            continue
+        t_wifi_ms = cycle.durations["wifi"] * 1000
+        cycle.status = min(candidates, key=lambda r: abs((r.t_wifi_ms or 0) - t_wifi_ms))
+        free.remove(cycle.status)
 
 
 def _segments(samples: Iterable[Sample], threshold_ma: float) -> list[_Segment]:

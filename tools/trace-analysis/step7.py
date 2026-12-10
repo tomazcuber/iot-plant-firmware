@@ -11,7 +11,7 @@ from typing import Mapping, Optional
 from runs import V_SUPPLY
 from summary import BaselineACondition, MainCondition
 
-DEFAULT_TOLERANCE_PCT = 5.0  # the specs set no pass criterion; see the README
+DEFAULT_TOLERANCE_PCT = 5.0  # decided 2026-11-23, before the campaign; the specs set none
 
 
 @dataclass
